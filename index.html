@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <!-- Важно для мобильных: запрещает масштабирование и задает ширину экрана -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Дневник</title>
+    
+    <!-- Подключаем библиотеку Telegram Web Apps. Она дает доступ к вибрации, теме, кнопкам -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    
+    <style>
+        /* Стили остаются те же, что я присылал ранее: темный фон, красные акценты */
+        body {
+            background: #0a0a0a;
+            color: #ccc;
+            font-family: 'Courier New', monospace;
+            margin: 16px;
+        }
+        .header {
+            font-size: 24px;
+            font-weight: bold;
+            color: #ff4d4d;
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            border-bottom: 2px solid #333;
+            padding-bottom: 10px;
+        }
+        .form-group { margin-bottom: 20px; }
+        select, input {
+            background: #222;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 12px;
+            width: 100%;
+            font-size: 18px;
+            box-sizing: border-box;
+            border-radius: 0px;
+            outline: none;
+        }
+        input:focus { border-color: #ff4d4d; }
+        .btn {
+            background: #ff4d4d;
+            color: #111;
+            font-weight: bold;
+            border: none;
+            padding: 15px;
+            font-size: 20px;
+            text-transform: uppercase;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 10px;
+        }
+        .btn:active { background: #cc0000; }
+        .log-entry {
+            background: #1a1a1a;
+            padding: 10px;
+            margin-top: 5px;
+            border-left: 4px solid #ff4d4d;
+            display: flex;
+            justify-content: space-between;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">Тренировка</div>
+    
+    <div class="form-group">
+        <select id="exerciseSelect">
+            <option disabled selected>-- Выбери упражнение --</option>
+        </select>
+    </div>
+
+    <div style="display: flex; gap: 10px;">
+        <input type="number" id="weightInput" placeholder="Вес (кг)" inputmode="decimal">
+        <input type="number" id="repsInput" placeholder="Повторы" inputmode="numeric">
+    </div>
+
+    <button class="btn" id="saveBtn">Записать подход</button>
+    <div id="logContainer" style="margin-top: 30px;"></div>
+
+    <script>
+        // ================= 1. НАСТРОЙКИ =================
+        // ЗАМЕНИ ЭТУ ССЫЛКУ на URL твоего развернутого Google скрипта
+        const API_URL = 'https://script.google.com/macros/s/AKfycbwrwNs7UOb_hdmh-pRtj0ksOPB2874U28jIbGMkgyZioQuIWjkxyN1LDCzU8OEwBlWA/exec';
+        
+        // ================= 2. ИНИЦИАЛИЗАЦИЯ TELEGRAM =================
+        let tg = window.Telegram.WebApp;
+        tg.ready();               // Сообщаем Телеграму, что приложение загрузилось
+        tg.expand();              // Раскрываем на весь экран (убираем шапку с названием бота)
+        tg.MainButton.hide();     // Скрываем стандартную кнопку Telegram (будем юзать свою)
+
+        // ================= 3. ПОЛУЧЕНИЕ ЭЛЕМЕНТОВ СО СТРАНИЦЫ =================
+        const exerciseSelect = document.getElementById('exerciseSelect');
+        const weightInput = document.getElementById('weightInput');
+        const repsInput = document.getElementById('repsInput');
+        const saveBtn = document.getElementById('saveBtn');
+        const logContainer = document.getElementById('logContainer');
+
+        // ================= 4. ЗАГРУЖАЕМ СПИСОК УПРАЖНЕНИЙ =================
+        // Пока захардкодим (пропишем руками). В идеале их можно подгружать fetch-запросом 
+        // из твоей же гугл-таблицы (лист Exercises)
+        const exercises = ["Жим лежа", "Присед со штангой", "Становая тяга", "Подтягивания", "Жим гантелей"];
+        exercises.forEach(ex => {
+            let option = document.createElement('option');
+            option.value = ex;
+            option.text = ex;
+            exerciseSelect.appendChild(option);
+        });
+
+        // ================= 5. ОТПРАВКА ДАННЫХ НА СЕРВЕР (ГУГЛ ТАБЛИЦУ) =================
+        saveBtn.addEventListener('click', () => {
+            const exercise = exerciseSelect.value;
+            const weight = weightInput.value;
+            const reps = repsInput.value;
+
+            // Простейшая валидация (проверка)
+            if (!exercise || !weight || !reps || exercise === '-- Выбери упражнение --') {
+                // Используем нативное окно Telegram (выглядит лучше, чем alert)
+                tg.showPopup({ 
+                    title: 'Ошибка', 
+                    message: 'Заполни все поля!' 
+                });
+                return;
+            }
+
+            // Готовим данные для отправки
+            const data = { 
+                exercise: exercise, 
+                weight: parseFloat(weight), 
+                reps: parseInt(reps) 
+            };
+
+            // ВАЖНЫЙ МОМЕНТ С GOOGLE APPS SCRIPT:
+            // Чтобы не получать ошибку CORS и не заморачиваться с редиректами,
+            // используем режим no-cors. Из-за этого мы не увидим ответ сервера,
+            // но данные уйдут. Контент-тайп ставим text/plain, чтобы браузер 
+            // не отправлял preflight OPTIONS запрос.
+            fetch(API_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain' }, // Не application/json!
+                body: JSON.stringify(data)
+            })
+            .then(() => {
+                // Раз сервер не ответил (из-за no-cors), мы просто верим, что запись прошла,
+                // и добавляем ее на экран.
+                addLogToScreen(exercise, weight, reps);
+                
+                // Очищаем поля ввода, чтобы сразу вбивать следующий подход
+                weightInput.value = '';
+                repsInput.value = '';
+                weightInput.focus(); // Ставим курсор в поле "Вес"
+                
+                // Виброотклик (как в крутых приложениях)
+                tg.HapticFeedback.impactOccurred('heavy');
+            })
+            .catch(err => {
+                tg.showPopup({ 
+                    title: 'Ошибка', 
+                    message: 'Не отправилось. Проверь интернет.' 
+                });
+            });
+        });
+
+        // ================= 6. ФУНКЦИЯ ОТРИСОВКИ ЛОГА НА ЭКРАНЕ =================
+        function addLogToScreen(exercise, weight, reps) {
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `
+                <span>${exercise}</span> 
+                <span class="weight" style="color:#fff; font-weight:bold;">${weight} кг x ${reps}</span>
+            `;
+            // Вставляем новую запись в самое начало контейнера
+            logContainer.prepend(entry);
+        }
+
+        // ================= 7. ЗАГРУЗКА СТАРОЙ ИСТОРИИ (ОПЦИОНАЛЬНО) =================
+        // Это сложная часть из-за no-cors. 
+        // Если хочешь видеть историю, лучше использовать метод GET у GAS (он проще с CORS).
+        // Я добавил заготовку:
+        async function loadHistory() {
+            try {
+                const response = await fetch(API_URL); // GET запрос
+                const data = await response.json();
+                // data - это массив строк из таблицы. data[0] - заголовки, поэтому начинаем с 1.
+                if (data && data.length > 1) {
+                    // Берем последние 5 записей и переворачиваем (чтобы свежие были сверху)
+                    data.slice(1).slice(-5).reverse().forEach(row => {
+                        // row: [Timestamp, Date, Exercise, Set, Weight, Reps]
+                        addLogToScreen(row[2], row[4], row[5]);
+                    });
+                }
+            } catch (e) {
+                console.log("История пока не загружена", e);
+            }
+        }
+        
+        loadHistory(); // Загружаем сразу при открытии
+
+    </script>
+</body>
+</html>
